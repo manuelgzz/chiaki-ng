@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - codex/chiaki-stability-ui-platform-builds
+    paths-ignore:
+      - ".github/workflows/**"
 
 permissions:
   contents: read
