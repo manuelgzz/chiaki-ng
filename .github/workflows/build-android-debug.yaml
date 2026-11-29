@@ -29,6 +29,11 @@ jobs:
       - name: Install Android SDK and NDK
         run: sdkmanager "platforms;android-35" "ndk;28.2.13676358" "cmake;3.22.1"
 
+      - name: Install Protocol Buffers compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
