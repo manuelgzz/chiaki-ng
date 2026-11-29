@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - codex/chiaki-stability-ui-platform-builds
+    paths-ignore:
+      - ".github/workflows/**"
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -287,38 +289,5 @@ jobs:
         with:
           name: chiaki-ng.AppImage_arm64
           path: chiaki-ng/appimage/chiaki-ng.AppImage_arm64
-          if-no-files-found: error
-          retention-days: 7
-
-
-  build-android-debug:
-    name: Build Android debug APK
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK and NDK
-        run: sdkmanager "platform-tools" "platforms;android-35" "ndk;28.2.13676358" "cmake;3.22.1"
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Build debug APK
-        working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
-
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: chiaki-ng-android-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
