@@ -469,6 +469,11 @@ CHIAKI_EXPORT void chiaki_takion_close(ChiakiTakion *takion)
 {
 	chiaki_stop_pipe_stop(&takion->stop_pipe);
 	chiaki_thread_join(&takion->thread, NULL);
+	CHIAKI_LOGI(takion->log,
+			"Video reorder summary: timeouts=%llu, skipped_packets=%llu, late_after_timeout=%llu",
+			(unsigned long long)takion->video_queue_reorder_timeout_count,
+			(unsigned long long)takion->video_queue_reorder_skipped_packets,
+			(unsigned long long)takion->video_queue_late_packets_after_timeout);
 	chiaki_stop_pipe_fini(&takion->stop_pipe);
 	chiaki_mutex_fini(&takion->send_buffer_active_mutex);
 	chiaki_mutex_fini(&takion->seq_num_local_mutex);

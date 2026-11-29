@@ -33,6 +33,8 @@ typedef struct chiaki_video_receiver_t
 
 	int32_t frames_lost;
 	int32_t frames_lost_total;
+	uint64_t fec_failures_total;
+	uint64_t idr_recoveries_total;
 	int32_t reference_frames[16];
 	ChiakiBitstream bitstream;
 	ChiakiMutex waiting_for_idr_mutex;
