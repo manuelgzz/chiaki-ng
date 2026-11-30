@@ -120,6 +120,15 @@ typedef struct chiaki_takion_connect_info_t
 } ChiakiTakionConnectInfo;
 
 
+#define CHIAKI_TAKION_AV_SKIP_HISTORY_SIZE 16
+
+typedef struct chiaki_takion_av_reorder_skip_range_t
+{
+	uint16_t packet_index_start;
+	uint16_t packet_count;
+	int64_t skipped_at_us;
+} ChiakiTakionAVReorderSkipRange;
+
 typedef struct chiaki_takion_t
 {
 	ChiakiLog *log;
@@ -157,6 +166,12 @@ typedef struct chiaki_takion_t
 	bool video_queue_initialized;
 	int64_t video_queue_head_wait_start_us;
 	uint64_t video_queue_head_wait_seq_num;
+	// Recent packet ranges skipped after reorder timeout, for late-arrival diagnostics.
+	ChiakiTakionAVReorderSkipRange video_queue_skipped_ranges[CHIAKI_TAKION_AV_SKIP_HISTORY_SIZE];
+	uint8_t video_queue_skipped_ranges_next;
+	uint64_t video_queue_reorder_timeout_count;
+	uint64_t video_queue_reorder_skipped_packets;
+	uint64_t video_queue_late_packets_after_timeout;
 	ChiakiTakionSendBuffer send_buffer;
 	/**
 	 * send_buffer only exists from the end of the handshake until the receive loop ends.

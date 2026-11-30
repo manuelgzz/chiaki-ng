@@ -418,19 +418,53 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		ffmpeg_decoder = new ChiakiFfmpegDecoder;
 		ChiakiLogSniffer sniffer;
 		chiaki_log_sniffer_init(&sniffer, CHIAKI_LOG_ALL, GetChiakiLog());
+		QByteArray hardware_decoder_name = connect_info.hw_decoder.toUtf8();
 		err = chiaki_ffmpeg_decoder_init(ffmpeg_decoder,
 				chiaki_log_sniffer_get_log(&sniffer),
 				chiaki_target_is_ps5(connect_info.target) ? connect_info.video_profile.codec : CHIAKI_CODEC_H264,
 				connect_info.video_profile.max_fps,
-				connect_info.hw_decoder.isEmpty() ? NULL : connect_info.hw_decoder.toUtf8().constData(),
+				hardware_decoder_name.isEmpty() ? NULL : hardware_decoder_name.constData(),
 				connect_info.hw_device_ctx, FfmpegFrameCb, this);
-		if(err != CHIAKI_ERR_SUCCESS)
+		if(err != CHIAKI_ERR_SUCCESS && !hardware_decoder_name.isEmpty())
+		{
+			QString hardware_log = QString::fromUtf8(chiaki_log_sniffer_get_buffer(&sniffer));
+			chiaki_log_sniffer_fini(&sniffer);
+			CHIAKI_LOGW(GetChiakiLog(),
+					"Hardware decoder \"%s\" failed to initialize; retrying with software decoding",
+					hardware_decoder_name.constData());
+			if(!hardware_log.isEmpty())
+				CHIAKI_LOGD(GetChiakiLog(), "Hardware decoder initialization details:\n%s", qPrintable(hardware_log));
+
+			delete ffmpeg_decoder;
+			ffmpeg_decoder = new ChiakiFfmpegDecoder;
+			ChiakiLogSniffer fallback_sniffer;
+			chiaki_log_sniffer_init(&fallback_sniffer, CHIAKI_LOG_ALL, GetChiakiLog());
+			err = chiaki_ffmpeg_decoder_init(ffmpeg_decoder,
+					chiaki_log_sniffer_get_log(&fallback_sniffer),
+					chiaki_target_is_ps5(connect_info.target) ? connect_info.video_profile.codec : CHIAKI_CODEC_H264,
+					connect_info.video_profile.max_fps,
+					NULL, NULL, FfmpegFrameCb, this);
+			if(err != CHIAKI_ERR_SUCCESS)
+			{
+				QString fallback_log = QString::fromUtf8(chiaki_log_sniffer_get_buffer(&fallback_sniffer));
+				chiaki_log_sniffer_fini(&fallback_sniffer);
+				delete ffmpeg_decoder;
+				ffmpeg_decoder = nullptr;
+				throw ChiakiException("Failed to initialize software FFMPEG Decoder:\n" + fallback_log);
+			}
+			chiaki_log_sniffer_fini(&fallback_sniffer);
+			CHIAKI_LOGI(GetChiakiLog(), "Software decoder initialized after hardware decoder failure");
+		}
+		else if(err != CHIAKI_ERR_SUCCESS)
 		{
 			QString log = QString::fromUtf8(chiaki_log_sniffer_get_buffer(&sniffer));
 			chiaki_log_sniffer_fini(&sniffer);
+			delete ffmpeg_decoder;
+			ffmpeg_decoder = nullptr;
 			throw ChiakiException("Failed to initialize FFMPEG Decoder:\n" + log);
 		}
-		chiaki_log_sniffer_fini(&sniffer);
+		else
+			chiaki_log_sniffer_fini(&sniffer);
 		ffmpeg_decoder->log = GetChiakiLog();
 #if CHIAKI_LIB_ENABLE_PI_DECODER
 	}

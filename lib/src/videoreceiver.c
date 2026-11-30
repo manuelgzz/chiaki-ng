@@ -55,6 +55,8 @@ CHIAKI_EXPORT void chiaki_video_receiver_init(ChiakiVideoReceiver *video_receive
 
 	video_receiver->frames_lost = 0;
 	video_receiver->frames_lost_total = 0;
+	video_receiver->fec_failures_total = 0;
+	video_receiver->idr_recoveries_total = 0;
 	memset(video_receiver->reference_frames, -1, sizeof(video_receiver->reference_frames));
 	chiaki_bitstream_init(&video_receiver->bitstream, video_receiver->log, video_receiver->session->connect_info.video_profile.codec);
 	chiaki_mutex_init(&video_receiver->waiting_for_idr_mutex, false);
@@ -65,6 +67,11 @@ CHIAKI_EXPORT void chiaki_video_receiver_init(ChiakiVideoReceiver *video_receive
 
 CHIAKI_EXPORT void chiaki_video_receiver_fini(ChiakiVideoReceiver *video_receiver)
 {
+	CHIAKI_LOGI(video_receiver->log,
+			"Video recovery summary: fec_failures=%llu, lost_frames=%d, idr_recoveries=%llu",
+			(unsigned long long)video_receiver->fec_failures_total,
+			(int)chiaki_video_receiver_get_frames_lost_total(video_receiver),
+			(unsigned long long)video_receiver->idr_recoveries_total);
 	for(size_t i=0; i<video_receiver->profiles_count; i++)
 		free(video_receiver->profiles[i].header);
 	chiaki_mutex_fini(&video_receiver->waiting_for_idr_mutex);
@@ -230,6 +237,7 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 	{
 		if (flush_result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_FAILED)
 		{
+			video_receiver->fec_failures_total++;
 			ChiakiSeqNum16 next_frame_expected = (ChiakiSeqNum16)(video_receiver->frame_index_prev_complete + 1);
 			stream_connection_send_corrupt_frame(&video_receiver->session->stream_connection, next_frame_expected, video_receiver->frame_index_cur);
 			if(video_receiver->session->connect_info.enable_idr_on_fec_failure)
@@ -283,6 +291,7 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 			if(slice.slice_type == CHIAKI_BITSTREAM_SLICE_I)
 			{
 				chiaki_video_receiver_set_waiting_for_idr(video_receiver, false);
+				video_receiver->idr_recoveries_total++;
 				CHIAKI_LOGI(video_receiver->log, "Received IDR frame, resuming decode");
 			}
 			else

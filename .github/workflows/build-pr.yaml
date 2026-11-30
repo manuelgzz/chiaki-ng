@@ -1,6 +1,12 @@
 name: Build chiaki-ng pull request
 
 on:
+  push:
+    branches:
+      - codex/chiaki-stability-ui-platform-builds
+    paths-ignore:
+      - ".github/workflows/**"
+      - "android/**"
   pull_request:
     types: [opened, synchronize, reopened]
 

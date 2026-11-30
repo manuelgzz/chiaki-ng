@@ -45,6 +45,7 @@
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
 #define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries
 #define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
+#define TAKION_AV_SKIP_HISTORY_MAX_AGE_US 1000000
 
 #define TAKION_POSTPONE_PACKETS_SIZE 32
 
@@ -468,6 +469,11 @@ CHIAKI_EXPORT void chiaki_takion_close(ChiakiTakion *takion)
 {
 	chiaki_stop_pipe_stop(&takion->stop_pipe);
 	chiaki_thread_join(&takion->thread, NULL);
+	CHIAKI_LOGI(takion->log,
+			"Video reorder summary: timeouts=%llu, skipped_packets=%llu, late_after_timeout=%llu",
+			(unsigned long long)takion->video_queue_reorder_timeout_count,
+			(unsigned long long)takion->video_queue_reorder_skipped_packets,
+			(unsigned long long)takion->video_queue_late_packets_after_timeout);
 	chiaki_stop_pipe_fini(&takion->stop_pipe);
 	chiaki_mutex_fini(&takion->send_buffer_active_mutex);
 	chiaki_mutex_fini(&takion->seq_num_local_mutex);
@@ -970,6 +976,31 @@ static void takion_av_drop(uint64_t seq_num, void *elem_user, void *cb_user)
 	free(entry);
 }
 
+static bool takion_av_note_late_packet(ChiakiTakion *takion, uint16_t packet_index, int64_t now_us)
+{
+	for(size_t i=0; i<CHIAKI_TAKION_AV_SKIP_HISTORY_SIZE; i++)
+	{
+		ChiakiTakionAVReorderSkipRange *range = &takion->video_queue_skipped_ranges[i];
+		if(range->packet_count == 0 || now_us < range->skipped_at_us
+			|| now_us - range->skipped_at_us > TAKION_AV_SKIP_HISTORY_MAX_AGE_US)
+			continue;
+
+		for(uint16_t offset=0; offset<range->packet_count; offset++)
+		{
+			if((uint16_t)(range->packet_index_start + offset) != packet_index)
+				continue;
+
+			takion->video_queue_late_packets_after_timeout++;
+			CHIAKI_LOGD(takion->log,
+				"Takion AV packet %#x arrived %lld us after reorder timeout skipped its sequence",
+				(unsigned int)packet_index,
+				(long long)(now_us - range->skipped_at_us));
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
  * Pull and dispatch all in-order entries from the given AV queue.
  * If the head packet is missing, wait up to TAKION_AV_REORDER_TIMEOUT_US before
@@ -1049,9 +1080,26 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 		if(skipped >= queue->count)
 			break;
 
-		CHIAKI_LOGD(takion->log, "Takion AV reorder timeout: skipping %llu missing packet(s) before %#llx",
+		int64_t waited_us = now - *head_wait_start_us;
+		uint16_t skipped_start = (uint16_t)queue->begin;
+		uint16_t skipped_end = (uint16_t)queue->seq_num_add(queue->begin, skipped);
+		CHIAKI_LOGD(takion->log,
+			"Takion AV reorder timeout after %lld us: skipped %llu missing packet(s) in [%#x, %#x) before %#llx",
+			(long long)waited_us,
 			(unsigned long long)skipped,
+			(unsigned int)skipped_start,
+			(unsigned int)skipped_end,
 			(unsigned long long)queue->seq_num_add(queue->begin, skipped));
+		if(queue == &takion->video_queue)
+		{
+			ChiakiTakionAVReorderSkipRange *range = &takion->video_queue_skipped_ranges[takion->video_queue_skipped_ranges_next];
+			range->packet_index_start = skipped_start;
+			range->packet_count = (uint16_t)skipped;
+			range->skipped_at_us = now;
+			takion->video_queue_skipped_ranges_next = (uint8_t)((takion->video_queue_skipped_ranges_next + 1) % CHIAKI_TAKION_AV_SKIP_HISTORY_SIZE);
+			takion->video_queue_reorder_timeout_count++;
+			takion->video_queue_reorder_skipped_packets += skipped;
+		}
 		queue->begin = queue->seq_num_add(queue->begin, skipped);
 		queue->count -= skipped;
 		*head_wait_start_us = 0;
@@ -1102,6 +1150,11 @@ static void *takion_thread_func(void *user)
 	takion->video_queue_initialized = false;
 	takion->video_queue_head_wait_start_us = 0;
 	takion->video_queue_head_wait_seq_num = 0;
+	memset(takion->video_queue_skipped_ranges, 0, sizeof(takion->video_queue_skipped_ranges));
+	takion->video_queue_skipped_ranges_next = 0;
+	takion->video_queue_reorder_timeout_count = 0;
+	takion->video_queue_reorder_skipped_packets = 0;
+	takion->video_queue_late_packets_after_timeout = 0;
 
 	uint32_t seq_num_remote_initial;
 	if(takion_handshake(takion, &seq_num_remote_initial) != CHIAKI_ERR_SUCCESS)
@@ -1200,6 +1253,13 @@ static void *takion_thread_func(void *user)
 		}
 		takion_handle_packet(takion, resized_buf, received_size);
 	}
+
+	if(takion->video_queue_reorder_timeout_count > 0)
+		CHIAKI_LOGI(takion->log,
+			"Takion AV reorder summary: timeouts=%llu skipped_packets=%llu late_after_timeout=%llu",
+			(unsigned long long)takion->video_queue_reorder_timeout_count,
+			(unsigned long long)takion->video_queue_reorder_skipped_packets,
+			(unsigned long long)takion->video_queue_late_packets_after_timeout);
 
 	// Other threads (e.g. the heartbeat or an IDR request) may still send data, so stop them from using the send buffer first
 	chiaki_mutex_lock(&takion->send_buffer_active_mutex);
@@ -1750,6 +1810,9 @@ static void takion_handle_packet_av(ChiakiTakion *takion, uint8_t base_type, uin
 	entry->buf = buf;
 	entry->buf_size = buf_size;
 	entry->packet = packet;
+
+	if(queue->seq_num_lt(packet.packet_index, queue->begin))
+		takion_av_note_late_packet(takion, packet.packet_index, chiaki_time_now_monotonic_us());
 
 	chiaki_reorder_queue_push(queue, packet.packet_index, entry);
 	takion_av_queue_flush_with_timeout(takion, queue, head_wait, head_wait_seq_num);

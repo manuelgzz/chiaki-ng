@@ -187,6 +187,7 @@ Pane {
             bottomMargin: 50
         }
         clip: true
+        spacing: 8
         model: Chiaki.hosts
         onCountChanged: {
             if(!hostsView.currentItem)
@@ -211,6 +212,15 @@ Pane {
             width: parent ? parent.width : 0
             height: modelData.display ? 180 : 0
             highlighted: ListView.isCurrentItem
+            background: Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                radius: 16
+                color: delegate.highlighted ? "#1B3550" : "#111D2D"
+                border.color: delegate.highlighted ? "#00A7FF" : "#26384D"
+                border.width: delegate.highlighted ? 2 : 1
+            }
             onClicked: connectToHost()
 
             function connectToHost() {
@@ -241,16 +251,16 @@ Pane {
             RowLayout {
                 anchors {
                     fill: parent
-                    leftMargin: 30
-                    rightMargin: 10
+                    leftMargin: Math.max(16, Math.min(30, delegate.width * 0.035))
+                    rightMargin: 16
                     topMargin: 10
                     bottomMargin: 10
                 }
-                spacing: 50
+                spacing: Math.max(16, Math.min(50, delegate.width * 0.04))
 
                 Image {
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 150
+                    Layout.preferredWidth: Math.max(72, Math.min(150, delegate.width * 0.20))
                     fillMode: Image.PreserveAspectFit
                     source: "image://svg/console-ps" + (modelData.ps5 ? "5" : "4") + (modelData.state == "standby" ? "#light_standby" : "#light_on")
                     sourceSize: Qt.size(width, height)
