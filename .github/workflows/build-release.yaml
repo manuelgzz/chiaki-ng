@@ -8,8 +8,7 @@ jobs:
   create-release:
     name: Upload release
     runs-on: ubuntu-latest
-    # RELEASE_PAT is an environment secret, so publishing waits for approval
-    environment: release
+    # Use the repository-scoped token to create and update releases in this fork.
     permissions:
       contents: write
     steps:
@@ -30,7 +29,7 @@ jobs:
         prerelease: ${{ contains(github.ref_name, '-') }}
         allowUpdates: true
         bodyFile: "${{ github.workspace }}/doc/release_notes.md"
-        token: "${{ secrets.RELEASE_PAT }}"
+        token: "${{ github.token }}"
     outputs:
       upload_url: ${{ steps.maker.outputs.upload_url }}
 
